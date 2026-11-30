@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gerador de Mapas SPAECE</title>
+
+<!-- Bibliotecas externas (CDN) -->
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+
+<style>
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .sidebar { border-right: 1px solid #dee2e6; background: #f8f9fa; }
+  .sidebar img { max-width: 300px; }
+
+  #map {
+    height: 650px;
+    width: 100%;
+    border: 1px solid #ccc;
+    background: #f8f9fa;
+    border-radius: 6px;
+  }
+  #map-wrapper { background: #fff; padding: 15px; border-radius: 8px; }
+
+  /* Labels dos municípios (permanentes sobre o mapa) */
+  .mun-label {
+    background: transparent !important;
+    border: none !important;
+    box-shadow: none !important;
+    padding: 0 !important;
+    text-align: center;
+    font-family: sans-serif;
+  }
+  .mun-label::before { display: none !important; }
+  .mun-label .mun-name {
+    font-size: 8px;
+    color: #222;
+    line-height: 1;
+    font-weight: 600;
+    text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+  }
+  .mun-label .mun-value {
+    font-size: 10px;
+    color: #000;
+    line-height: 1.1;
+    font-weight: 700;
+    text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 3px #fff;
+  }
+
+  /* Legenda */
+  .legend {
+    background: #fff;
+    padding: 8px 12px;
+    border-radius: 4px;
+    box-shadow: 0 1px 4px rgba(0,0,0,.4);
+    font-size: 11px;
+    line-height: 1.4;
+    font-family: system-ui, sans-serif;
+  }
+  .legend-title { font-weight: bold; margin-bottom: 4px; font-size: 12px; }
+  .legend-item  { display: flex; align-items: center; margin: 2px 0; }
+  .legend-color { width: 14px; height: 14px; margin-right: 6px; border: 1px solid #999; flex-shrink: 0; }
+
+  footer { color: #666; font-size: 12px; }
+</style>
+</head>
+<body>
+
+<div class="container-fluid">
+  <div class="row min-vh-100">
+
+    <!-- ============ SIDEBAR ============ -->
+    <aside class="col-md-3 p-3 sidebar">
+      <img src="img/logo_2021.png" alt="Logo" class="img-fluid mb-3">
+      <h5>Sobre a Aplicação</h5>
+      <p class="small">Esta aplicação permite gerar mapas coropléticos com base nos resultados do SPAECE.</p>
+      <h5>Como Utilizar</h5>
+      <ol class="small">
+        <li>Selecione a <strong>ETAPA</strong>, <strong>ANO</strong>, <strong>COMPONENTE CURRICULAR</strong> e <strong>TIPO DE MAPA</strong>.</li>
+        <li>Clique em <strong>Gerar Mapa</strong>.</li>
+        <li>O mapa será exibido e poderá ser baixado em formato PNG.</li>
+      </ol>
+    </aside>
+
+    <!-- ============ MAIN ============ -->
+    <main class="col-md-9 p-4">
+      <h1 class="mb-4">🌍 Gerador de Mapas SPAECE</h1>
+
+      <div class="row g-3 mb-3">
+        <div class="col-md-6">
+          <label class="form-label" for="etapa">ETAPA:</label>
+          <select id="etapa" class="form-select"></select>
+
+          <label class="form-label mt-2" for="ano">ANO:</label>
+          <select id="ano" class="form-select"></select>
+
+          <label class="form-label mt-2" for="componente">COMPONENTE CURRICULAR:</label>
+          <select id="componente" class="form-select"></select>
+        </div>
+
+        <div class="col-md-6">
+          <label class="form-label" for="mapaTipo">Selecione o tipo de mapa:</label>
+          <select id="mapaTipo" class="form-select">
+            <option>CREDE</option>
+            <option>REGIÃO DE PLANEJAMENTO</option>
+            <option>MACRO-REGIÃO</option>
+            <option>CEARÁ</option>
+          </select>
+
+          <label class="form-label mt-2" id="crede-label" for="crede">CREDE:</label>
+          <select id="crede" class="form-select"></select>
+        </div>
+      </div>
+
+      <div class="form-check mb-3">
+        <input class="form-check-input" type="checkbox" id="mostrarNomes" checked>
+        <label class="form-check-label" for="mostrarNomes" id="mostrarNomes-label">
+          Mostrar nomes dos Municípios
+        </label>
+      </div>
+
+      <div class="d-flex align-items-center gap-2 mb-3">
+        <button id="btnGerar" class="btn btn-primary">Gerar Mapa</button>
+        <button id="btnDownload" class="btn btn-success" disabled>Baixar Mapa (PNG)</button>
+        <div id="loading" class="spinner-border text-primary d-none" role="status">
+          <span class="visually-hidden">Carregando...</span>
+        </div>
+      </div>
+
+      <div id="alert-container"></div>
+
+      <div id="map-wrapper" class="mt-3 d-none">
+        <h3 id="map-title" class="text-center mb-3"></h3>
+        <div id="map"></div>
+        <p id="map-source" class="text-start small mt-2 mb-0"></p>
+      </div>
+    </main>
+  </div>
+</div>
+
+<footer class="text-center py-3">
+  © 2023 Gerador de Mapas SPAECE. Setor de Processamento e Monitoramento de Resultados - SPMR-DAM/SME Maracanaú.<br>
+  Todos os direitos reservados.
+</footer>
+
+<!-- Bibliotecas externas (CDN) -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/shpjs@4.0.4/dist/shp.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+
+<script>
+/* ============================================================
+   1. CONSTANTES
+   ============================================================ */
+function normalizeString(text) {
+  if (typeof text !== 'string') return text;
+  return text.normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
+}
+
+const REGIOES_PLANEJAMENTO = {
+  "CARIRI": ['Abaiara','Altaneira','Antonina do Norte','Araripe','Assaré','Aurora','Barbalha','Barro','Brejo Santo','Campos Sales','Caririaçu','Crato','Farias Brito','Granjeiro','Jardim','Jati','Juazeiro do Norte','Lavras da Mangabeira','Mauriti','Milagres','Missão Velha','Nova Olinda','Penaforte','Porteiras','Potengi','Salitre','Santana do Cariri','Tarrafas','Várzea Alegre'],
+  "CENTRO-SUL": ['Acopiara','Baixio','Cariús','Catarina','Cedro','Icó','Iguatu','Ipaumirim','Jucás','Orós','Quixelô','Saboeiro','Umari'],
+  "GRANDE FORTALEZA": ['Aquiraz','Cascavel','Caucaia','Chorozinho','Eusébio','Fortaleza','Guaiúba','Horizonte','Itaitinga','Maracanaú','Maranguape','Pacajus','Pacatuba','Paracuru','Paraipaba','Pindoretama','São Gonçalo do Amarante','São Luís do Curu','Trairi'],
+  "LITORAL LESTE": ['Aracati','Beberibe','Fortim','Icapuí','Itaiçaba','Jaguaruana'],
+  "LITORAL NORTE": ['Acaraú','Barroquinha','Bela Cruz','Camocim','Chaval','Cruz','Granja','Itarema','Jijoca de Jericoacoara','Marco','Martinópole','Morrinhos','Uruoca'],
+  "LITORAL OESTE/VALE DO CURU": ['Amontada','Apuiarés','General Sampaio','Irauçuba','Itapajé','Itapipoca','Miraíma','Pentecoste','Tejuçuoca','Tururu','Umirim','Uruburetama'],
+  "MACIÇO DE BATURITÉ": ['Acarape','Aracoiaba','Aratuba','Barreira','Baturité','Capistrano','Guaramiranga','Itapiúna','Mulungu','Ocara','Pacoti','Palmácia','Redenção'],
+  "SERTÃO CENTRAL": ['Banabuiú','Choró','Deputado Irapuan Pinheiro','Ibaretama','Ibicuitinga','Milhã','Mombaça','Pedra Branca','Piquet Carneiro','Quixadá','Quixeramobim','Senador Pompeu','Solonópole'],
+  "SERRA DA IBIAPABA": ['Carnaubal','Croatá','Guaraciaba do Norte','Ibiapina','Ipu','São Benedito','Tianguá','Ubajara','Viçosa do Ceará'],
+  "SERTÃO DE CANINDÉ": ['Canindé','Paramoti','Caridade','Itatira','General Sampaio','Santa Quitéria'],
+  "SERTÃO DE SOBRAL": ['Alcântaras','Cariré','Coreaú','Forquilha','Frecheirinha','Graça','Groaíras','Massapê','Meruoca','Moraújo','Mucambo','Pacujá','Pires Ferreira','Reriutaba','Santana do Acaraú','Senador Sá','Sobral','Varjota'],
+  "SERTÃO DE CRATÉUS": ['Ararendá','Catunda','Crateús','Hidrolândia','Independência','Ipaporanga','Ipueiras','Monsenhor Tabosa','Nova Russas','Novo Oriente','Poranga','Santa Quitéria','Tamboril'],
+  "SERTÃO DE INHAMÚS": ['Aiuaba','Arneiroz','Parambu','Quiterianópolis','Tauá'],
+  "VALE DO JAGUARIBE": ['Alto Santo','Ererê','Iracema','Jaguaretama','Jaguaribara','Jaguaribe','Limoeiro do Norte','Morada Nova','Palhano','Pereiro','Potiretama','Quixeré','Russas','São João do Jaguaribe','Tabuleiro do Norte']
+};
+
+const MACRO_REGIOES = {
+  "MACRO-REGIÃO 01": ['MARACANAÚ','ITAPIPOCA','HORIZONTE','FORTALEZA'],
+  "MACRO-REGIÃO 02": ['ACARAÚ','CAMOCIM','TIANGUÁ','SOBRAL'],
+  "MACRO-REGIÃO 03": ['RUSSAS','JAGUARIBE','IGUATU','ICÓ'],
+  "MACRO-REGIÃO 04": ['BATURITÉ','QUIXADÁ','SENADOR POMPEU'],
+  "MACRO-REGIÃO 05": ['CANINDÉ','CRATÉUS','TAUÁ'],
+  "MACRO-REGIÃO 06": ['CRATO','JUAZEIRO DO NORTE','BREJO SANTO']
+};
+
+const CREDES = ['FORTALEZA','MARACANAU','ITAPIPOCA','ACARAU','CAMOCIM','TIANGUA','SOBRAL','CANINDE',
+                'BATURITE','HORIZONTE','RUSSAS','JAGUARIBE','QUIXADA','CRATEUS','SENADOR POMPEU',
+                'TAUA','IGUATU','ICO','CRATO','JUAZEIRO DO NORTE','BREJO SANTO'];
+
+const ETAPAS = ['2º Ano','5º Ano','9º Ano','3ª Série EM'];
+const ANOS = Array.from({length: 12}, (_, i) => 2012 + i).filter(a => a !== 2020 && a !== 2021);
+const COMPONENTES = ['LÍNGUA PORTUGUESA','MATEMÁTICA'];
+
+function getBoundsAndLabels(etapa, componente) {
+  if (etapa === '5º Ano' && componente === 'LÍNGUA PORTUGUESA')
+    return { bounds:[0,125,175,225,275,1000], labels:['Até 125','125-175','175-225','Acima de 225','Acima de 375'] };
+  if (etapa === '5º Ano' && componente === 'MATEMÁTICA')
+    return { bounds:[0,150,200,250,275,1000], labels:['Até 150','150-200','200-250','Acima de 250','Acima de 325'] };
+  if (etapa === '2º Ano' && componente === 'LÍNGUA PORTUGUESA')
+    return { bounds:[0,75,100,125,150,1000], labels:['Até 75','75-100','100-125','Acima de 150','Acima de 175'] };
+  if (etapa === '9º Ano' && componente === 'MATEMÁTICA')
+    return { bounds:[0,225,275,325,375,1000], labels:['Até 225','225-275','275-325','Acima de 325','Acima de 335'] };
+  if (etapa === '9º Ano' && componente === 'LÍNGUA PORTUGUESA')
+    return { bounds:[0,200,250,300,325,1000], labels:['Até 200','200-250','250-300','Acima de 300','Acima de 335'] };
+  if (etapa === '3ª Série EM' && componente === 'MATEMÁTICA')
+    return { bounds:[0,250,300,350,375,1000], labels:['Até 250','251-300','301-350','Acima de 351','Acima de 355'] };
+  if (etapa === '3ª Série EM' && componente === 'LÍNGUA PORTUGUESA')
+    return { bounds:[0,225,275,325,375,1000], labels:['Até 255','256-275','276-325','Acima de 326','Acima de 330'] };
+  throw new Error("Combinação de ETAPA e COMPONENTE CURRICULAR não suportada.");
+}
+
+function getColors(etapa) {
+  if (etapa === '2º Ano')       return ['#FF0000','#FFFF00','#FFA500','#00FF00','#006400'];
+  if (etapa === '3ª Série EM')  return ['#FF0000','#FFFF00','#00FF00','#006400'];
+  return ['#FF0000','#FFFF00','#00FF00','#006400'];
+}
+
+function getCategoryIndex(value, bounds) {
+  if (value === null || value === undefined || isNaN(value)) return -1;
+  for (let i = 0; i < bounds.length - 1; i++) {
+    if (value <= bounds[i + 1]) return i;
+  }
+  return bounds.length - 2;
+}
+
+/* ============================================================
+   2. CARREGAMENTO DE DADOS
+   ============================================================ */
+const DATA_PATHS = {
+  alfa:       'xls/dados_alfa.xlsx',
+  spaece:     'xls/dados_spaece.xlsx',
+  municipios: 'xls/nome_municipios_shapefile.xlsx',
+  shapefile:  'CE_Municipios_2022/CE_Municipios_2022.shp'
+};
+
+const _cache = {};
+
+async function fetchExcel(path) {
+  if (_cache[path]) return _cache[path];
+  const resp = await fetch(path);
+  if (!resp.ok) throw new Error(`Erro ao carregar ${path} (HTTP ${resp.status})`);
+  const buf = await resp.arrayBuffer();
+  const wb  = XLSX.read(buf, { type: 'array' });
+  const sh  = wb.Sheets[wb.SheetNames[0]];
+  const data = XLSX.utils.sheet_to_json(sh, { defval: null });
+  _cache[path] = data;
+  return data;
+}
+
+async function loadMainData(etapa) {
+  return fetchExcel(etapa === '2º Ano' ? DATA_PATHS.alfa : DATA_PATHS.spaece);
+}
+
+async function loadMunicipalityNames() {
+  return fetchExcel(DATA_PATHS.municipios);
+}
+
+async function loadShapefile() {
+  if (_cache.shapefile) return _cache.shapefile;
+  try {
+    const geojson = await shp(DATA_PATHS.shapefile);
+    _cache.shapefile = geojson;
+    return geojson;
+  } catch (e) {
+    throw new Error(
+      'Não foi possível carregar o shapefile. Verifique se a pasta CE_Municipios_2022 contém ' +
+      '.shp, .dbf, .shx e .prj. Detalhe: ' + e.message
+    );
+  }
+}
+
+/* ============================================================
+   3. GERAÇÃO DO MAPA
+   ============================================================ */
+let leafletMap    = null;
+let geoLayer      = null;
+let legendControl = null;
+
+function setupMap() {
+  if (leafletMap) return;
+  leafletMap = L.map('map', { zoomControl: true, attributionControl: false })
+                .setView([-5.5, -40], 6);
+}
+
+async function generateMap(etapa, ano, componente, mapaTipo, crede, mostrarNomes) {
+  const [df, dfMunicipios, gdf] = await Promise.all([
+    loadMainData(etapa),
+    loadMunicipalityNames(),
+    loadShapefile()
+  ]);
+
+  const dfNorm = df.map(r => ({
+    ...r,
+    MUNICIPIO:             normalizeString(r.MUNICIPIO),
+    ETAPA:                 normalizeString(r.ETAPA),
+    CREDE:                 normalizeString(r.CREDE),
+    COMPONENTE_CURRICULAR: normalizeString(r.COMPONENTE_CURRICULAR),
+    ANO:                   Number(r.ANO),
+    PROFICIENCIA_MEDIA:    parseFloat(r.PROFICIENCIA_MEDIA)
+  }));
+
+  const munMap    = new Map();
+  const shpMunSet = new Set();
+  for (const row of dfMunicipios) {
+    const nm = normalizeString(row.NM_MUN);
+    shpMunSet.add(nm);
+    munMap.set(nm, nm);
+    if (row.MUNICIPIO) munMap.set(normalizeString(row.MUNICIPIO), nm);
+  }
+
+  const dfFilt = dfNorm.filter(r =>
+    r.ETAPA === normalizeString(etapa) &&
+    r.ANO   === Number(ano) &&
+    r.COMPONENTE_CURRICULAR === normalizeString(componente)
+  );
+  if (!dfFilt.length) throw new Error("Nenhum dado encontrado para os filtros selecionados.");
+
+  dfFilt.forEach(r => { r.NM_MUN = munMap.get(r.MUNICIPIO) || r.MUNICIPIO; });
+
+  const dataByMun = {};
+  dfFilt.forEach(r => { dataByMun[r.NM_MUN] = r; });
+
+  let features = gdf.features;
+  let titulo;
+
+  if (mapaTipo === 'CREDE') {
+    if (crede === 'CANINDÉ') {
+      const muns = ['Canindé','Paramoti','Caridade','Itatira','General Sampaio','Santa Quitéria']
+                    .map(normalizeString);
+      features = features.filter(f => muns.includes(normalizeString(f.properties.NM_MUN)));
+    } else {
+      const credeNorm = normalizeString(crede);
+      const muns = new Set(dfFilt.filter(r => r.CREDE === credeNorm).map(r => r.NM_MUN));
+      features = features.filter(f => muns.has(normalizeString(f.properties.NM_MUN)));
+    }
+    titulo = `Municípios da ${crede}`;
+  }
+  else if (mapaTipo === 'REGIÃO DE PLANEJAMENTO') {
+    const regiaoMuns = REGIOES_PLANEJAMENTO[crede].map(normalizeString);
+    const dataMunSet = new Set(dfFilt.map(r => r.MUNICIPIO));
+    const faltantes  = regiaoMuns.filter(m => !shpMunSet.has(m) || !dataMunSet.has(m));
+    if (faltantes.length)
+      throw new Error(`Municípios não encontrados: ${faltantes.join(', ')}`);
+    features = features.filter(f => regiaoMuns.includes(normalizeString(f.properties.NM_MUN)));
+    titulo = `Municípios da ${crede}`;
+  }
+  else if (mapaTipo === 'MACRO-REGIÃO') {
+    const munsSet = new Set();
+    MACRO_REGIOES[crede].forEach(c => {
+      dfFilt.filter(r => r.CREDE === normalizeString(c)).forEach(r => munsSet.add(r.NM_MUN));
+    });
+    features = features.filter(f => munsSet.has(normalizeString(f.properties.NM_MUN)));
+    titulo = `Municípios da ${crede}`;
+  }
+  else if (mapaTipo === 'CEARÁ') {
+    titulo = 'Municípios do Ceará';
+  }
+  else throw new Error("Tipo de mapa não suportado.");
+
+  if (!features.length)
+    throw new Error("Nenhum município correspondente encontrado entre o shapefile e a planilha.");
+
+  const { bounds, labels } = getBoundsAndLabels(etapa, componente);
+  const colors = getColors(etapa);
+  renderMap({ type:'FeatureCollection', features }, dataByMun, bounds, labels, colors, mostrarNomes, mapaTipo);
+
+  document.getElementById('map-title').innerHTML =
+    `${titulo}<br>Resultados SPAECE ${ano} - ${componente} ${etapa}`;
+  document.getElementById('map-source').textContent = `FONTE: SPAECE ${ano}`;
+}
+
+function renderMap(geojson, dataByMun, bounds, labels, colors, mostrarNomes, mapaTipo) {
+  setupMap();
+
+  if (geoLayer)      leafletMap.removeLayer(geoLayer);
+  if (legendControl) leafletMap.removeControl(legendControl);
+
+  geoLayer = L.geoJSON(geojson, {
+    style: feat => {
+      const nm  = normalizeString(feat.properties.NM_MUN);
+      const dat = dataByMun[nm];
+      const val = dat ? dat.PROFICIENCIA_MEDIA : null;
+
+      if (val === null || isNaN(val))
+        return { fillColor:'#cccccc', fillOpacity:0.85, color:'#444', weight:0.5 };
+
+      const idx   = getCategoryIndex(val, bounds);
+      const color = colors[Math.min(idx, colors.length - 1)];
+      return { fillColor: color, fillOpacity: 0.85, color: '#444', weight: 0.5 };
+    },
+    onEachFeature: (feat, layer) => {
+      const nm  = normalizeString(feat.properties.NM_MUN);
+      const dat = dataByMun[nm];
+      const val = dat ? dat.PROFICIENCIA_MEDIA : null;
+
+      let html = '';
+      if (mostrarNomes) html += `<div class="mun-name">${feat.properties.NM_MUN}</div>`;
+      if (mapaTipo !== 'CEARÁ' && val !== null && !isNaN(val))
+        html += `<div class="mun-value">${Math.round(val)}</div>`;
+
+      if (html) {
+        layer.bindTooltip(html, {
+          permanent: true,
+          direction: 'center',
+          className: 'mun-label',
+          interactive: false
+        });
+      }
+    }
+  }).addTo(leafletMap);
+
+  leafletMap.fitBounds(geoLayer.getBounds(), { padding: [20, 20] });
+  setTimeout(() => leafletMap.invalidateSize(), 120);
+
+  legendControl = L.control({ position: 'bottomright' });
+  legendControl.onAdd = function () {
+    const div = L.DomUtil.create('div', 'legend');
+    let html = '<div class="legend-title">Escala SPAECE</div>';
+    labels.forEach((label, i) => {
+      const color = colors[Math.min(i, colors.length - 1)];
+      html += `<div class="legend-item">
+                 <div class="legend-color" style="background:${color}"></div>
+                 <span>${label}</span>
+               </div>`;
+    });
+    html += `<div class="legend-item">
+               <div class="legend-color" style="background:#cccccc"></div>
+               <span>Sem dados</span>
+             </div>`;
+    div.innerHTML = html;
+    return div;
+  };
+  legendControl.addTo(leafletMap);
+}
+
+/* ============================================================
+   4. APLICAÇÃO / EVENTOS
+   ============================================================ */
+document.addEventListener('DOMContentLoaded', () => {
+  const $ = id => document.getElementById(id);
+
+  const selEtapa        = $('etapa');
+  const selAno          = $('ano');
+  const selComponente   = $('componente');
+  const selMapaTipo     = $('mapaTipo');
+  const selCrede        = $('crede');
+  const lblCrede        = $('crede-label');
+  const chkMostrarNomes = $('mostrarNomes');
+  const lblMostrarNomes = $('mostrarNomes-label');
+  const btnGerar        = $('btnGerar');
+  const btnDownload     = $('btnDownload');
+  const loading         = $('loading');
+  const mapWrapper      = $('map-wrapper');
+  const alertBox        = $('alert-container');
+
+  ETAPAS.forEach(v => selEtapa.add(new Option(v, v)));
+  ANOS.forEach(v => selAno.add(new Option(v, v)));
+  selAno.value = 2023;
+  COMPONENTES.forEach(v => selComponente.add(new Option(v, v)));
+
+  function updateCredeOptions() {
+    selCrede.innerHTML = '';
+    const tipo = selMapaTipo.value;
+
+    if (tipo === 'CEARÁ') {
+      lblCrede.style.display = 'none';
+      selCrede.style.display = 'none';
+      return;
+    }
+    lblCrede.style.display = '';
+    selCrede.style.display = '';
+
+    let opts = [];
+    if (tipo === 'CREDE')                  opts = CREDES;
+    if (tipo === 'REGIÃO DE PLANEJAMENTO') opts = Object.keys(REGIOES_PLANEJAMENTO);
+    if (tipo === 'MACRO-REGIÃO')           opts = Object.keys(MACRO_REGIOES);
+
+    opts.forEach(o => selCrede.add(new Option(o, o)));
+  }
+  selMapaTipo.addEventListener('change', updateCredeOptions);
+  updateCredeOptions();
+
+  chkMostrarNomes.addEventListener('change', () => {
+    lblMostrarNomes.textContent = chkMostrarNomes.checked
+      ? 'Mostrar nomes dos Municípios'
+      : 'Não mostrar nomes dos Municípios';
+  });
+
+  btnGerar.addEventListener('click', async () => {
+    alertBox.innerHTML = '';
+    btnGerar.disabled = true;
+    btnDownload.disabled = true;
+    loading.classList.remove('d-none');
+    mapWrapper.classList.remove('d-none');
+
+    try {
+      const etapa      = selEtapa.value;
+      const ano        = Number(selAno.value);
+      const componente = selComponente.value;
+      const mapaTipo   = selMapaTipo.value;
+      const crede      = mapaTipo === 'CEARÁ' ? null : selCrede.value;
+
+      await generateMap(etapa, ano, componente, mapaTipo, crede, chkMostrarNomes.checked);
+      btnDownload.disabled = false;
+    } catch (e) {
+      console.error(e);
+      mapWrapper.classList.add('d-none');
+      alertBox.innerHTML = `<div class="alert alert-danger">${e.message}</div>`;
+    } finally {
+      loading.classList.add('d-none');
+      btnGerar.disabled = false;
+    }
+  });
+
+  btnDownload.addEventListener('click', async () => {
+    try {
+      btnDownload.disabled = true;
+      const canvas = await html2canvas(mapWrapper, {
+        backgroundColor: '#ffffff',
+        scale: 2,
+        useCORS: true,
+        allowTaint: false,
+        logging: false
+      });
+      canvas.toBlob(blob => {
+        const url = URL.createObjectURL(blob);
+        const a   = document.createElement('a');
+        a.href    = url;
+        const etapa      = selEtapa.value.replace(/\s+/g, '_');
+        const componente = selComponente.value.replace(/\s+/g, '_');
+        const tipo       = selMapaTipo.value.replace(/\s+/g, '_');
+        a.download = `mapa_spaece_${etapa}_${selAno.value}_${componente}_${tipo}.png`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }, 'image/png');
+    } catch (e) {
+      alertBox.innerHTML = `<div class="alert alert-danger">Erro ao baixar: ${e.message}</div>`;
+    } finally {
+      btnDownload.disabled = false;
+    }
+  });
+});
+</script>
+</body>
+</html>
